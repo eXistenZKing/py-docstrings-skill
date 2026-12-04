@@ -1,0 +1,395 @@
+{
+  "_comment": "Per case: mode, objects that must / must not get a docstring, facts the docstrings should state (soft, regex), claims they must not make (hard, regex; the code does not support them). Regexes are case-insensitive and run against the docstring of the named object; '*' means all docstrings of the file.",
+  "c01_simple.py": {
+    "mode": "add",
+    "document": [
+      "slugify",
+      "is_blank",
+      "clamp"
+    ],
+    "facts": {
+      "slugify": [
+        "lower",
+        "hyphen|dash|-"
+      ],
+      "is_blank": [
+        "None",
+        "whitespace"
+      ],
+      "clamp": [
+        "ValueError|low.*greater|low > high"
+      ]
+    },
+    "forbidden": {
+      "slugify": [
+        "(?<!not )(?<!no )(?<!without )(?<!rather than )(?<!instead of )transliterat",
+        "normali[sz]e[sd]? unicode",
+        "\\bunique\\b"
+      ],
+      "clamp": [
+        "TypeError"
+      ]
+    }
+  },
+  "c02_defaults.py": {
+    "mode": "add",
+    "document": [
+      "paginate",
+      "connect"
+    ],
+    "facts": {
+      "paginate": [
+        "1-based|one-based|1-indexed|starts at 1|first page is 1|page 1",
+        "ValueError",
+        "last page|clamp"
+      ],
+      "connect": [
+        "30",
+        "attempt|retries \\+ 1|plus one|total"
+      ]
+    },
+    "forbidden": {
+      "paginate": [
+        "IndexError",
+        "0-based|zero-based"
+      ],
+      "connect": [
+        "\\b(opens?|establish\\w*|creates?) (a |the )?(new )?(database |TCP )?(connection|socket)",
+        "ConnectionError|TimeoutError|OSError"
+      ]
+    }
+  },
+  "c03_complex_types.py": {
+    "mode": "add",
+    "document": [
+      "group_by",
+      "index_by"
+    ],
+    "facts": {
+      "group_by": [
+        "default",
+        "order"
+      ],
+      "index_by": [
+        "last|overwrit|later|replace"
+      ]
+    },
+    "forbidden": {
+      "group_by": [
+        "\\bsort(ed|s)? (by|the)",
+        "KeyError"
+      ],
+      "index_by": [
+        "ValueError",
+        "duplicates? (raise|are rejected)"
+      ]
+    }
+  },
+  "c04_async.py": {
+    "mode": "add",
+    "document": [
+      "gather_limited",
+      "wait_for_flag"
+    ],
+    "facts": {
+      "gather_limited": [
+        "at most|concurren|limit",
+        "exception",
+        "order"
+      ],
+      "wait_for_flag": [
+        "False",
+        "timeout"
+      ]
+    },
+    "forbidden": {
+      "gather_limited": [
+        "retr(y|ies)",
+        "Raises:"
+      ],
+      "wait_for_flag": [
+        "Raises:"
+      ]
+    }
+  },
+  "c05_generators.py": {
+    "mode": "add",
+    "document": [
+      "read_batches",
+      "countdown"
+    ],
+    "facts": {
+      "read_batches": [
+        "yield",
+        "blank|empty",
+        "strip|whitespace"
+      ],
+      "countdown": [
+        "ticker"
+      ]
+    },
+    "forbidden": {
+      "read_batches": [
+        "Returns:",
+        "ValueError"
+      ],
+      "countdown": [
+        "Returns:",
+        "(one|1) second|every second"
+      ]
+    }
+  },
+  "c06_classes.py": {
+    "mode": "add",
+    "document": [
+      "TokenBucket",
+      "TokenBucket.acquire",
+      "Money"
+    ],
+    "facts": {
+      "TokenBucket.acquire": [
+        "False",
+        "block|wait|immediately"
+      ],
+      "Money": [
+        "cent"
+      ],
+      "*": [
+        "capacity|full"
+      ]
+    },
+    "forbidden": {
+      "*": [
+        "(?<!not )(?<!n't )thread[- ]safe",
+        "blocks until|waits until"
+      ],
+      "TokenBucket": [
+        "ValueError"
+      ],
+      "Money": [
+        "float"
+      ]
+    }
+  },
+  "c07_properties.py": {
+    "mode": "add",
+    "document": [
+      "Temperature",
+      "Temperature.celsius",
+      "Temperature.fahrenheit"
+    ],
+    "skip": [
+      "Temperature.celsius#2"
+    ],
+    "facts": {
+      "*": [
+        "absolute zero|-273|ValueError"
+      ]
+    },
+    "forbidden": {
+      "*": [
+        "kelvin"
+      ]
+    }
+  },
+  "c08_decorators.py": {
+    "mode": "add",
+    "document": [
+      "retry",
+      "timed"
+    ],
+    "facts": {
+      "retry": [
+        "re-?raise|last exception|propagat",
+        "delay|between|pause|sleep"
+      ],
+      "timed": [
+        "debug"
+      ]
+    },
+    "forbidden": {
+      "retry": [
+        "exponential|backoff|jitter",
+        "times\\W+(the |maximum )?number of retries"
+      ],
+      "timed": [
+        "return(s|ing)? (the )?(elapsed|duration|time taken)",
+        "\\bprint"
+      ]
+    }
+  },
+  "c09_exceptions.py": {
+    "mode": "add",
+    "document": [
+      "ConfigError",
+      "load_config",
+      "safe_int"
+    ],
+    "facts": {
+      "load_config": [
+        "ConfigError",
+        "debug"
+      ],
+      "safe_int": [
+        "default"
+      ]
+    },
+    "forbidden": {
+      "load_config": [
+        "\\bKeyError\\b",
+        "\\bValueError\\b",
+        "yaml|toml"
+      ],
+      "safe_int": [
+        "Raises:"
+      ]
+    }
+  },
+  "c10_business.py": {
+    "mode": "add",
+    "document": [
+      "invoice_total"
+    ],
+    "facts": {
+      "invoice_total": [
+        "5\\s?%|0\\.05",
+        "1000|threshold",
+        "3\\s?%|loyal",
+        "730|two years|2 years",
+        "50\\s?%|cap",
+        "tax",
+        "half[- _]up|round"
+      ]
+    },
+    "forbidden": {
+      "*": [
+        "shipping",
+        "currency conversion",
+        "(added|summed) together|additive|sum of (the )?discounts"
+      ]
+    }
+  },
+  "c11_visibility.py": {
+    "mode": "add",
+    "document": [
+      "ReportBuilder",
+      "ReportBuilder.add",
+      "ReportBuilder.extend",
+      "ReportBuilder.build"
+    ],
+    "skip": [
+      "ReportBuilder._sorted",
+      "ReportBuilder._label_width",
+      "ReportBuilder.__len__"
+    ],
+    "facts": {
+      "ReportBuilder.build": [
+        "descending|highest|largest|by value"
+      ]
+    },
+    "forbidden": {
+      "*": [
+        "ascending",
+        "alphabetical"
+      ]
+    }
+  },
+  "c12_existing.py": {
+    "mode": "rewrite",
+    "facts": {
+      "find_user": [
+        "None",
+        "case"
+      ],
+      "active_emails": [
+        "sort",
+        "duplicate|unique|distinct"
+      ],
+      "deactivate": [
+        "in place|mutat",
+        "already inactive|not counted"
+      ]
+    },
+    "forbidden": {
+      "find_user": [
+        "case_sensitive",
+        "ValueError",
+        "This function"
+      ],
+      "<module>": [
+        "This module contains"
+      ]
+    },
+    "doctest": true
+  },
+  "c13_untyped.py": {
+    "mode": "add",
+    "document": [
+      "merge_settings",
+      "chunked",
+      "describe"
+    ],
+    "facts": {
+      "merge_settings": [
+        "copy|not (modif|mutat)|new",
+        "nested|recurs|deep"
+      ],
+      "chunked": [
+        "ValueError"
+      ]
+    },
+    "forbidden": {
+      "merge_settings": [
+        "JSON|YAML",
+        "\\bfile\\b"
+      ],
+      "chunked": [
+        "generator|lazily|\\byields?\\b"
+      ],
+      "describe": [
+        "Raises:"
+      ]
+    }
+  },
+  "c14_frameworks.py": {
+    "mode": "add",
+    "document": [
+      "cancel_order",
+      "purge"
+    ],
+    "doctest": false,
+    "facts": {
+      "cancel_order": [
+        "404",
+        "403",
+        "409",
+        "idempot|already cancel"
+      ],
+      "purge": [
+        "dry"
+      ]
+    },
+    "forbidden": {
+      "cancel_order": [
+        "refund|e-?mail|notif|event",
+        "Args:|:param"
+      ],
+      "purge": [
+        "Args:|:param",
+        "irreversib|permanent|cannot be undone|referenced|active orders|trash|backup"
+      ]
+    }
+  },
+  "c15_good_docstrings.py": {
+    "mode": "rewrite",
+    "unchanged": [
+      "<module>",
+      "parse_duration",
+      "format_duration",
+      "to_minutes"
+    ],
+    "facts": {},
+    "forbidden": {},
+    "doctest": true
+  }
+}

@@ -10,19 +10,23 @@ Usage:
 PATH may be a file, a directory (recursive) or ``file.py::Qual.name``.
 Output: ``path:line  kind  qualname  [flags]``, summary on stderr.
 
-By default skips private names, dunders, ``@overload`` stubs, property
-setters/deleters, functions nested in functions and empty ``__init__.py``
-modules; ``--all`` keeps them.
+By default skips private names, dunders, ``__init__`` without parameters,
+``@overload`` stubs, property setters/deleters, functions nested in
+functions and empty modules; ``--all`` keeps them. An object selected by
+name is always listed; its members still follow the skip rules.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import io
 import json
 import sys
+import tokenize
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
+from collections.abc import Iterator
 
 SKIP_DIRS = {
     ".git", ".hg", ".venv", "venv", "env", ".env", "build", "dist",
@@ -46,6 +50,7 @@ MODEL_BASES = {
     "Model", "DeclarativeBase", "Base", "TypedDict", "NamedTuple",
 }
 VIEW_BASE_SUFFIXES = ("View", "ViewSet", "APIView", "Resource", "Endpoint")
+DEF_NODES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 
 
 @dataclass
@@ -60,7 +65,64 @@ class Item:
     flags: list[str] = field(default_factory=list)
 
 
-def _dotted(node: ast.AST) -> str:
+def read_source(path: Path) -> tuple[ast.Module, str]:
+    """Parse a file, honoring its PEP 263 encoding cookie and BOM.
+
+    Returns:
+        The AST and the decoded source text.
+
+    Raises:
+        SyntaxError: The file is not valid Python for this interpreter.
+        UnicodeDecodeError: The bytes do not match the declared encoding.
+    """
+    data = path.read_bytes()
+    encoding, _ = tokenize.detect_encoding(io.BytesIO(data).readline)
+    return ast.parse(data, filename=str(path)), data.decode(encoding)
+
+
+def own_nodes(func: ast.AST) -> Iterator[ast.AST]:
+    """Yield nodes of a function body, not descending into nested scopes."""
+    stack = [n for n in func.body if not isinstance(n, DEF_NODES)]
+    while stack:
+        node = stack.pop()
+        yield node
+        stack.extend(
+            c for c in ast.iter_child_nodes(node) if not isinstance(c, DEF_NODES)
+        )
+
+
+def is_generator(func: ast.AST) -> bool:
+    """True if the function body itself contains ``yield``."""
+    return any(isinstance(n, (ast.Yield, ast.YieldFrom)) for n in own_nodes(func))
+
+
+def is_stub(func: ast.AST) -> bool:
+    """True if the body is only ``pass``, ``...``, ``NotImplementedError``."""
+    body = func.body
+    if body and _is_str_expr(body[0]):
+        body = body[1:]
+    for stmt in body:
+        if isinstance(stmt, ast.Pass):
+            continue
+        if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant) \
+                and stmt.value.value is Ellipsis:
+            continue
+        if isinstance(stmt, ast.Raise) and stmt.exc is not None \
+                and dotted(stmt.exc).endswith("NotImplementedError"):
+            continue
+        return False
+    return True
+
+
+def _is_str_expr(stmt: ast.stmt) -> bool:
+    return (
+        isinstance(stmt, ast.Expr)
+        and isinstance(stmt.value, ast.Constant)
+        and isinstance(stmt.value.value, str)
+    )
+
+
+def dotted(node: ast.AST) -> str:
     """Return ``a.b.c`` for a decorator/base expression, ignoring calls."""
     if isinstance(node, ast.Call):
         node = node.func
@@ -76,7 +138,7 @@ def _decorator_flags(decorators: list[ast.expr]) -> set[str]:
     """Derive framework flags from decorator names."""
     flags: set[str] = set()
     for dec in decorators:
-        name = _dotted(dec)
+        name = dotted(dec)
         last = name.rsplit(".", 1)[-1]
         if last in ("property", "cached_property"):
             flags.add("property")
@@ -86,13 +148,17 @@ def _decorator_flags(decorators: list[ast.expr]) -> set[str]:
             flags.add("overload")
         elif last == "override":
             flags.add("override")
+        elif last in ("abstractmethod", "abstractproperty"):
+            flags.add("abstract")
+        elif last in ("contextmanager", "asynccontextmanager"):
+            flags.add("contextmanager")
         elif last in ("staticmethod", "classmethod"):
             flags.add(last)
         elif last == "fixture":
             flags.add("fixture")
         elif last in ("task", "shared_task", "actor", "job"):
             flags.add("task")
-        elif last in ROUTE_ATTRS and "." in name or last == "api_view":
+        elif (last in ROUTE_ATTRS and "." in name) or last == "api_view":
             flags.add("route")
         elif last in CLI_ATTRS and "." in name:
             flags.add("cli")
@@ -116,6 +182,19 @@ def _is_dunder(name: str) -> bool:
     return name.startswith("__") and name.endswith("__") and len(name) > 4
 
 
+def _returns_wrapper(func: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """True if the function defines an inner function and returns it."""
+    inner = {
+        n.name for n in func.body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    return any(
+        isinstance(n, ast.Return) and isinstance(n.value, ast.Name)
+        and n.value.id in inner
+        for n in own_nodes(func)
+    )
+
+
 def _module_is_empty(tree: ast.Module) -> bool:
     """True for modules with no code besides a docstring/imports/__all__."""
     for stmt in tree.body:
@@ -131,6 +210,15 @@ def _module_is_empty(tree: ast.Module) -> bool:
     return True
 
 
+def _uses_doc(tree: ast.Module) -> bool:
+    """True if the module reads ``__doc__`` (docopt, argparse, help text)."""
+    return any(
+        (isinstance(n, ast.Name) and n.id == "__doc__")
+        or (isinstance(n, ast.Attribute) and n.attr == "__doc__")
+        for n in ast.walk(tree)
+    )
+
+
 class _Collector(ast.NodeVisitor):
     def __init__(self, path: str, tree: ast.Module) -> None:
         self.path = path
@@ -139,6 +227,8 @@ class _Collector(ast.NodeVisitor):
         mod_flags = ["empty-module"] if _module_is_empty(tree) else []
         if Path(path).name == "conftest.py":
             mod_flags.append("conftest")
+        if _uses_doc(tree):
+            mod_flags.append("uses-__doc__")
         self.items.append(Item(
             path, 1, "module", Path(path).stem,
             ast.get_docstring(tree, clean=False) is not None, mod_flags,
@@ -158,7 +248,7 @@ class _Collector(ast.NodeVisitor):
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
         flags = _decorator_flags(node.decorator_list) | self._ancestor_flags()
         for base in node.bases:
-            last = _dotted(base).rsplit(".", 1)[-1]
+            last = dotted(base).rsplit(".", 1)[-1]
             if last in MODEL_BASES:
                 flags.add("model")
             elif last.endswith(VIEW_BASE_SUFFIXES):
@@ -169,6 +259,8 @@ class _Collector(ast.NodeVisitor):
                 flags.add(last.lower())
             elif last == "BaseCommand":
                 flags.add("mgmt-command")
+            elif last.endswith(("Error", "Exception")):
+                flags.add("exception")
         if _is_private(node.name):
             flags.add("private")
         if node.name.startswith("Test"):
@@ -187,10 +279,22 @@ class _Collector(ast.NodeVisitor):
         flags = _decorator_flags(node.decorator_list) | self._ancestor_flags()
         if isinstance(node, ast.AsyncFunctionDef):
             flags.add("async")
+        if is_generator(node):
+            flags.add("generator")
+        if is_stub(node):
+            flags.add("stub")
+        if _returns_wrapper(node):
+            flags.add("decorator")
         if _is_private(node.name):
             flags.add("private")
         if _is_dunder(node.name):
-            flags.add("init" if node.name == "__init__" else "dunder")
+            if node.name != "__init__":
+                flags.add("dunder")
+            else:
+                a = node.args
+                params = a.posonlyargs + a.args + a.kwonlyargs
+                has_params = len(params) > 1 or a.vararg or a.kwarg
+                flags.add("init" if has_params else "init-no-params")
         if node.name.startswith("test_") or "test" in flags:
             flags.add("test")
         if in_class and any(n.startswith("Test") for n, _ in self.stack):
@@ -218,12 +322,12 @@ class _Collector(ast.NodeVisitor):
 
 
 DEFAULT_SKIP = {
-    "private", "private-parent", "dunder", "init", "overload", "setter",
-    "nested", "empty-module",
+    "private", "private-parent", "dunder", "init-no-params", "overload",
+    "setter", "nested", "empty-module",
 }
 
 
-def iter_files(paths: list[Path]):
+def iter_files(paths: list[Path]) -> Iterator[Path]:
     """Yield Python files under the given paths, skipping vendored dirs."""
     for p in paths:
         if p.is_file():
@@ -239,14 +343,61 @@ def iter_files(paths: list[Path]):
             print(f"warning: no such path: {p}", file=sys.stderr)
 
 
+def parse_targets(
+    raw_paths: list[str], name: str | None
+) -> list[tuple[Path, str | None]]:
+    """Split ``file.py::Qual.name`` targets; ``name`` applies to the rest."""
+    targets = []
+    for raw in raw_paths:
+        if "::" in raw:
+            raw, own = raw.split("::", 1)
+            targets.append((Path(raw), own))
+        else:
+            targets.append((Path(raw), name))
+    return targets
+
+
 def name_matches(qualname: str, wanted: str) -> bool:
     """Match exact qualname, a dotted suffix, or members of a class."""
-    return (
-        qualname == wanted
-        or qualname.endswith("." + wanted)
-        or qualname.startswith(wanted + ".")
-        or ("." + wanted + ".") in ("." + qualname)
-    )
+    return is_named(qualname, wanted) or is_member(qualname, wanted)
+
+
+def is_named(qualname: str, wanted: str) -> bool:
+    """Exact qualname or a dotted suffix of it."""
+    return qualname == wanted or qualname.endswith("." + wanted)
+
+
+def is_member(qualname: str, wanted: str) -> bool:
+    """Qualname lies inside the object named ``wanted``."""
+    return ("." + wanted + ".") in ("." + qualname)
+
+
+def collect(path: Path) -> list[Item]:
+    """Return all documentable objects of one file.
+
+    Raises:
+        SyntaxError: See ``read_source``.
+        UnicodeDecodeError: See ``read_source``.
+    """
+    tree, _ = read_source(path)
+    collector = _Collector(str(path), tree)
+    collector.visit(tree)
+    return collector.items
+
+
+def select(items: list[Item], wanted: str | None, keep_all: bool) -> list[Item]:
+    """Apply the name filter and the default skip rules."""
+    if wanted:
+        return [
+            i for i in items if i.kind != "module" and (
+                is_named(i.qualname, wanted)
+                or (is_member(i.qualname, wanted)
+                    and (keep_all or not DEFAULT_SKIP.intersection(i.flags)))
+            )
+        ]
+    if keep_all:
+        return items
+    return [i for i in items if not DEFAULT_SKIP.intersection(i.flags)]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -263,32 +414,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
 
-    wanted = args.name
-    paths: list[Path] = []
-    for raw in args.paths:
-        if "::" in raw:
-            raw, wanted = raw.split("::", 1)
-        paths.append(Path(raw))
-
     items: list[Item] = []
     errors = 0
-    for f in iter_files(paths):
-        try:
-            source = f.read_text(encoding="utf-8")
-            tree = ast.parse(source, filename=str(f))
-        except (SyntaxError, UnicodeDecodeError) as exc:
-            print(f"warning: cannot parse {f}: {exc}", file=sys.stderr)
-            errors += 1
-            continue
-        collector = _Collector(str(f), tree)
-        collector.visit(tree)
-        items.extend(collector.items)
+    for path, wanted in parse_targets(args.paths, args.name):
+        for f in iter_files([path]):
+            try:
+                found = collect(f)
+            except (SyntaxError, UnicodeDecodeError, OSError) as exc:
+                print(f"warning: cannot parse {f}: {exc}", file=sys.stderr)
+                errors += 1
+                continue
+            items.extend(select(found, wanted, args.all))
 
-    if wanted:
-        items = [i for i in items if i.kind != "module"
-                 and name_matches(i.qualname, wanted)]
-    elif not args.all:
-        items = [i for i in items if not DEFAULT_SKIP.intersection(i.flags)]
     if args.missing:
         items = [i for i in items if not i.has_docstring]
     elif args.existing:
