@@ -1,0 +1,10 @@
+{
+  "name": "py-docstrings",
+  "version": "1.0.0",
+  "description": "Rewrite or add concise, practical, PEP 8/257-compliant Python docstrings with framework-aware rules for route handlers, CLI commands and models.",
+  "author": { "name": "eXistenZKing" },
+  "homepage": "https://github.com/eXistenZKing/py-docstrings-skill",
+  "repository": "https://github.com/eXistenZKing/py-docstrings-skill",
+  "license": "MIT",
+  "keywords": ["python", "docstrings", "pep8", "pep257", "fastapi", "django", "documentation"]
+}
