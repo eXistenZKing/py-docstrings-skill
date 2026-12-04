@@ -2,7 +2,10 @@
 
 Read the section for each framework the target uses. A framework rule wins
 over the general rules in SKILL.md when they conflict, because here the
-docstring is consumed by a tool, not only by a developer.
+docstring is consumed by a tool, not only by a developer. The ground rules
+still apply: every claim must come from code you read (handler,
+dependencies, decorators, settings). Examples here are shortened to show
+format; their claims stand for facts found in the omitted code.
 
 Contents: [Web APIs: common rules](#web-apis-common-rules) ·
 [FastAPI](#fastapi) · [Django Ninja](#django-ninja) ·
@@ -53,10 +56,13 @@ Applies to every route handler (path operation function, view, endpoint).
   `\f` is visible only in code. Put maintainer notes (transaction
   handling, internal events, `Args:` for internal callers) after `\f`.
   The docstring must **not** be raw (`r"""`), otherwise `\f` is two
-  literal characters.
+  literal characters. Ruff's D301 flags the backslash and offers an
+  unsafe fix to `r"""`: do not apply it; put `# noqa: D301` after the
+  closing quotes.
 - Auth: read `Depends(...)` / `Security(...)` in the signature and in the
-  router (`APIRouter(dependencies=[...])`); name the requirement
-  ("Requires the `admin` scope").
+  router (`APIRouter(dependencies=[...])`), then the dependency itself;
+  name the requirement ("Requires the `admin` scope"). If the dependency
+  cannot be read, do not guess the rule from its name.
 - Errors: collect `HTTPException` raised in the handler and in its
   dependencies.
 - Dependencies (`Depends` callables) are internal code: regular docstring
@@ -152,8 +158,8 @@ are Pydantic models.
 
 - The view/viewset docstring is shown in the Browsable API (as Markdown if
   the `markdown` package is installed) and used by schema generators.
-- Viewsets may use per-action sections in the class docstring; keep this
-  format if present:
+- Viewsets may use per-action sections in the class docstring (read by
+  DRF's schema generation); keep this format if present:
 
   ```python
   class UserViewSet(viewsets.ModelViewSet):
@@ -198,14 +204,19 @@ are Pydantic models.
   Write for the CLI user: what the command does, side effects, an
   invocation example if useful. No `Args:` / `Returns:` sections — option
   help belongs in `help=` (code; suggest it in the report).
-- The first sentence/line becomes the short help in the command list
-  (Click truncates it at ~45 characters): keep it short.
+- The first sentence becomes the short help in Click's command list,
+  shortened with `...` to fit (`get_short_help_str`, default limit 45
+  characters): keep it short.
 - Click re-wraps paragraphs. A line containing only `\b` before a
   paragraph disables rewrapping for it (lists, examples).
 - `\f` cuts the help text: maintainer notes go after it.
-- Docstrings with `\b` / `\f` must not be raw.
-- Typer: same rules; if `rich_markup_mode="markdown"` (or `"rich"`) is
-  set, the help supports Markdown / Rich markup.
+- Docstrings with `\b` / `\f` must not be raw (see the D301 note under
+  FastAPI).
+- Typer: same rules; its Rich help also honors `\f` and `\b` (checked
+  with Typer 0.29) and lists the whole first paragraph as the short
+  help. The default `rich_markup_mode="rich"` interprets Rich console
+  markup such as `[bold]...[/bold]` in docstrings; `"markdown"` renders
+  Markdown. Run `--help` after editing to see the result.
 - Group callbacks (`@app.callback()`, `@click.group()`): the docstring is
   the help for the whole group.
 

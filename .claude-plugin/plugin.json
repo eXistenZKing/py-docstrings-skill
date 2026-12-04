@@ -1,7 +1,7 @@
 {
   "name": "py-docstrings",
-  "version": "1.0.0",
-  "description": "Rewrite or add concise, practical, PEP 8/257-compliant Python docstrings with framework-aware rules for route handlers, CLI commands and models.",
+  "version": "1.1.0",
+  "description": "Add or rewrite accurate, concise Python docstrings in your project's style (Google, NumPy, Sphinx, prose), with checks that only docstrings changed and that claims match the code.",
   "author": { "name": "eXistenZKing" },
   "homepage": "https://github.com/eXistenZKing/py-docstrings-skill",
   "repository": "https://github.com/eXistenZKing/py-docstrings-skill",

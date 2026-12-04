@@ -8,7 +8,7 @@
     {
       "name": "py-docstrings",
       "source": "./",
-      "description": "Rewrite existing or add missing Python docstrings: PEP 8/257, no filler, framework-aware."
+      "description": "Add or rewrite accurate, concise Python docstrings that follow your project's conventions."
     }
   ]
 }
